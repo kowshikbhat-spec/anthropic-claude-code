@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TaskTracker" />
+  <meta name="theme-color" content="#4f46e5" />
+  <title>Sheets Task Tracker</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css" />
+
+  <!-- Google Identity Services -->
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- Google API Client -->
+  <script src="https://apis.google.com/js/api.js" async defer></script>
+</head>
+<body>
+
+<!-- ── Toast notification ── -->
+<div id="toast"></div>
+
+<!-- ── Auth Screen ── -->
+<div id="auth-screen">
+  <div class="auth-logo">📋</div>
+  <h1 class="auth-title">Sheets Task Tracker</h1>
+  <p class="auth-subtitle">View your clients & tasks, and add new tasks — all from your Google Sheets.</p>
+  <button class="google-btn" onclick="App.signIn()">
+    <img src="https://www.gstatic.com/firebasejs/ui/2.0.0/images/auth/google.svg" alt="Google" />
+    Sign in with Google
+  </button>
+  <p class="auth-note">Your data stays in your Google Sheet.<br>This app only accesses the sheets you specify.</p>
+</div>
+
+<!-- ── Setup Screen (first-time config) ── -->
+<div id="setup-screen">
+  <div class="setup-header">
+    <div class="setup-icon">🔧</div>
+    <h2>Connect Your Sheet</h2>
+    <p>Enter your Google Spreadsheet ID and sheet names. You only need to do this once.</p>
+  </div>
+
+  <div class="form-group">
+    <label class="form-label">Spreadsheet ID</label>
+    <input id="setup-sheet-id" class="form-control" type="text"
+      placeholder="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms"
+      autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" />
+    <p style="font-size:12px;color:var(--text-muted);margin-top:6px;">
+      Found in the URL: docs.google.com/spreadsheets/d/<strong>THIS_PART</strong>/edit
+    </p>
+  </div>
+
+  <div class="form-group">
+    <label class="form-label">Clients Sheet Name</label>
+    <input id="setup-clients-sheet" class="form-control" type="text"
+      placeholder="Clients" value="Clients" />
+  </div>
+
+  <div class="form-group">
+    <label class="form-label">Tasks Sheet Name</label>
+    <input id="setup-tasks-sheet" class="form-control" type="text"
+      placeholder="Tasks" value="Tasks" />
+  </div>
+
+  <button class="btn btn-primary btn-full" onclick="App.saveSetup()" style="margin-top:8px;">
+    Connect & Load Data →
+  </button>
+
+  <div id="setup-error" style="color:var(--danger);font-size:13px;margin-top:12px;display:none;"></div>
+
+  <div style="margin-top:24px;padding:16px;background:var(--primary-lt);border-radius:var(--radius);font-size:13px;line-height:1.6;color:#3730a3;">
+    <strong>💡 Quick setup tip:</strong> Share your Google Sheet with the "Anyone with the link can view" permission, OR share it with your Google account. See <a href="README.md" style="color:var(--primary);">README.md</a> for full instructions.
+  </div>
+</div>
+
+<!-- ── Main App ── -->
+<div id="app">
+
+  <!-- Header -->
+  <header class="app-header">
+    <span class="header-icon">📋</span>
+    <h1 id="header-title">Task Tracker</h1>
+    <button class="header-btn" onclick="App.refresh()" id="refresh-header-btn" title="Refresh">↻</button>
+  </header>
+
+  <!-- Scrollable content -->
+  <div class="view-content" id="view-content">
+
+    <!-- ── Dashboard View ── -->
+    <div class="view active" id="view-dashboard">
+      <div class="refresh-row">
+        <span class="last-updated" id="last-updated-label">Loading…</span>
+        <button class="refresh-btn" onclick="App.refresh()">↻ Refresh</button>
+      </div>
+
+      <!-- KPI Cards -->
+      <div class="kpi-grid" id="kpi-grid">
+        <div class="kpi-card blue">
+          <div class="kpi-icon">📁</div>
+          <div class="kpi-value" id="kpi-clients">—</div>
+          <div class="kpi-label">Total Clients</div>
+        </div>
+        <div class="kpi-card blue">
+          <div class="kpi-icon">📋</div>
+          <div class="kpi-value" id="kpi-tasks">—</div>
+          <div class="kpi-label">Total Tasks</div>
+        </div>
+        <div class="kpi-card orange">
+          <div class="kpi-icon">⏳</div>
+          <div class="kpi-value" id="kpi-pending">—</div>
+          <div class="kpi-label">Pending</div>
+        </div>
+        <div class="kpi-card green">
+          <div class="kpi-icon">✅</div>
+          <div class="kpi-value" id="kpi-done">—</div>
+          <div class="kpi-label">Completed</div>
+        </div>
+        <div class="kpi-card red">
+          <div class="kpi-icon">🚨</div>
+          <div class="kpi-value" id="kpi-overdue">—</div>
+          <div class="kpi-label">Overdue</div>
+        </div>
+        <div class="kpi-card blue">
+          <div class="kpi-icon">🔄</div>
+          <div class="kpi-value" id="kpi-inprog">—</div>
+          <div class="kpi-label">In Progress</div>
+        </div>
+      </div>
+
+      <p class="section-title">Recent Tasks</p>
+      <div class="card" id="recent-tasks-list">
+        <div class="loading-card"><div class="spinner"></div>Loading…</div>
+      </div>
+    </div>
+
+    <!-- ── Clients View ── -->
+    <div class="view" id="view-clients">
+      <div class="search-bar">
+        <span class="search-icon">🔍</span>
+        <input id="client-search" type="search" placeholder="Search clients…"
+          oninput="App.filterClients(this.value)" />
+      </div>
+      <div class="card" id="clients-list">
+        <div class="loading-card"><div class="spinner"></div>Loading…</div>
+      </div>
+    </div>
+
+    <!-- ── Client Detail View ── -->
+    <div class="view" id="view-client-detail">
+      <button class="back-btn" onclick="App.showTab('clients')">← Back to Clients</button>
+      <div class="card" id="client-detail-card">
+        <div class="loading-card"><div class="spinner"></div></div>
+      </div>
+      <p class="section-title" style="margin-top:16px;">Tasks for this Client</p>
+      <div class="card" id="client-tasks-list">
+        <div class="loading-card"><div class="spinner"></div></div>
+      </div>
+    </div>
+
+    <!-- ── Add Task View ── -->
+    <div class="view" id="view-add-task">
+      <div class="card">
+        <div class="card-header"><h2>➕ New Task</h2></div>
+        <div class="card-body">
+          <div class="form-group">
+            <label class="form-label">Task Name <span style="color:var(--danger)">*</span></label>
+            <input id="task-name" class="form-control" type="text" placeholder="Enter task description…" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Client</label>
+            <select id="task-client" class="form-control">
+              <option value="">— Select client —</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Due Date</label>
+            <input id="task-due-date" class="form-control" type="date" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Priority</label>
+            <select id="task-priority" class="form-control">
+              <option value="Medium">Medium</option>
+              <option value="High">High</option>
+              <option value="Low">Low</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Status</label>
+            <select id="task-status" class="form-control">
+              <option value="Pending">Pending</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Completed">Completed</option>
+              <option value="On Hold">On Hold</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Assigned To</label>
+            <input id="task-assigned" class="form-control" type="text" placeholder="Name or email…" />
+          </div>
+          <div class="form-group">
+            <label class="form-label">Notes</label>
+            <textarea id="task-notes" class="form-control" placeholder="Any extra details…"></textarea>
+          </div>
+          <button class="btn btn-primary btn-full" id="add-task-btn" onclick="App.addTask()">
+            Save Task
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── Settings View ── -->
+    <div class="view" id="view-settings">
+      <div class="settings-section">
+        <div class="settings-section-title">Account</div>
+        <div class="settings-item card">
+          <span class="settings-item-label">Signed in as</span>
+          <span class="settings-item-value" id="settings-user">—</span>
+        </div>
+        <div style="margin-top:8px;">
+          <button class="btn btn-outline btn-full" onclick="App.signOut()">Sign Out</button>
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-title">Google Sheet</div>
+        <div class="form-group">
+          <label class="form-label">Spreadsheet ID</label>
+          <input id="settings-sheet-id" class="form-control" type="text"
+            autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Clients Sheet Name</label>
+          <input id="settings-clients-sheet" class="form-control" type="text" />
+        </div>
+        <div class="form-group">
+          <label class="form-label">Tasks Sheet Name</label>
+          <input id="settings-tasks-sheet" class="form-control" type="text" />
+        </div>
+        <button class="btn btn-primary btn-full" onclick="App.saveSettings()">Save & Reload</button>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-title">Auto-detected Columns</div>
+        <div class="card" id="column-map-display" style="padding:14px 16px;font-size:13px;color:var(--text-muted);">
+          Columns will appear after data is loaded.
+        </div>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-section-title">About</div>
+        <div class="card" style="padding:14px 16px;font-size:13px;color:var(--text-muted);line-height:1.6;">
+          <strong style="color:var(--text);">Sheets Task Tracker</strong><br>
+          Connects directly to your Google Sheets.<br>
+          Your data never leaves your Google account.<br><br>
+          <a href="README.md" style="color:var(--primary);">📄 Setup Guide</a>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /view-content -->
+
+  <!-- Tab Bar -->
+  <nav class="tab-bar">
+    <button class="tab-btn active" data-tab="dashboard" onclick="App.showTab('dashboard')">
+      <span class="tab-icon">📊</span>Dashboard
+    </button>
+    <button class="tab-btn" data-tab="clients" onclick="App.showTab('clients')">
+      <span class="tab-icon">👥</span>Clients
+    </button>
+    <button class="tab-btn" data-tab="add-task" onclick="App.showTab('add-task')">
+      <span class="tab-icon">➕</span>Add Task
+    </button>
+    <button class="tab-btn" data-tab="settings" onclick="App.showTab('settings')">
+      <span class="tab-icon">⚙️</span>Settings
+    </button>
+  </nav>
+</div><!-- /app -->
+
+<script src="app.js"></script>
+</body>
+</html>
